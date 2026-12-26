@@ -1,22 +1,19 @@
 package id.accesslib
 
-import android.content.ActivityNotFoundException
+import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.IntentFilter
-import android.nfc.NfcAdapter
-import androidx.activity.compose.BackHandler
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
-import androidx.activity.viewModels
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,10 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.AndroidViewModel
 
 private val Ink = Color(0xFF112E30)
 private val Mint = Color(0xFF91F4C6)
@@ -63,13 +62,14 @@ class MainActivity : ComponentActivity() {
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = refresh()
     }
+    private var observingNfc = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(17, 46, 48)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Ink, onSurface = Ink)) {
-                report?.let { Inspector(it, model, ::openSettings, scan, ::begin, ::cancel) }
+                report?.let { Inspector(it, model, ::refresh, scan, ::begin, ::cancel) }
             }
         }
     }
@@ -77,22 +77,27 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         session.resume()
-        registerReceiver(changes, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED))
+        observingNfc = tryNfc(false) {
+            registerReceiver(changes, IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED))
+            true
+        }
         refresh()
     }
 
     override fun onPause() {
-        unregisterReceiver(changes)
+        if (observingNfc) unregisterReceiver(changes)
         session.pause()
         super.onPause()
     }
 
     private fun refresh() {
-        report = capabilities(
-            reader.enabled,
-            packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)
+        val device = Capabilities(
+            nfcStatus(packageManager.hasSystemFeature(PackageManager.FEATURE_NFC)) { reader.enabled },
+            packageManager.hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION),
+            packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
         )
-        session.nfcChanged(report?.nfc ?: NfcStatus.UNAVAILABLE)
+        report = device
+        session.nfcChanged(device.nfc)
     }
 
     private fun cancel() = session.cancel()
@@ -101,31 +106,20 @@ class MainActivity : ComponentActivity() {
         refresh()
         session.begin(service, report?.nfc ?: return)
     }
-
-    private fun openSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_NFC_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Cari NFC di pengaturan HP.", Toast.LENGTH_LONG).show()
-        }
-    }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun Inspector(report: Capabilities, model: ReportModel, openSettings: () -> Unit, scan: Scan,
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private fun Inspector(report: Capabilities, model: ReportModel, refresh: () -> Unit, scan: Scan,
                       begin: (Service) -> Unit, cancel: () -> Unit) {
+    val context = LocalContext.current
+    val openSettings = { openDeviceSettings(context, Settings.ACTION_NFC_SETTINGS) }
     var scanning by rememberSaveable { mutableStateOf(false) }
     fun showAccess() {
         cancel()
         scanning = false
     }
     BackHandler(enabled = scanning) { showAccess() }
-    val (status, hint) = when (report.nfc) {
-        NfcStatus.ON -> "NFC aktif" to "Perangkat siap mendeteksi kartu NFC."
-        NfcStatus.OFF -> "NFC mati" to "Aktifkan NFC di pengaturan HP."
-        NfcStatus.UNAVAILABLE -> "NFC tidak tersedia" to "Android tidak mendeteksi adaptor NFC."
-    }
     Column(
         Modifier.fillMaxSize().background(Color(0xFFF2F6F5))
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -138,7 +132,7 @@ private fun Inspector(report: Capabilities, model: ReportModel, openSettings: ()
             Text("AccessLib", Modifier.padding(start = 10.dp), color = Ink,
                 fontWeight = FontWeight.Bold, fontSize = 21.sp)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FilterChip(!scanning, { showAccess() }, { Text("Akses HP") })
             FilterChip(scanning, { scanning = true }, { Text("Pindai kartu fisik") })
         }
@@ -146,32 +140,39 @@ private fun Inspector(report: Capabilities, model: ReportModel, openSettings: ()
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
                 Text("PEMINDAI KARTU", color = Mint, fontSize = 12.sp, letterSpacing = 2.sp)
                 Spacer(Modifier.height(20.dp))
-                Text(status, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(hint, Modifier.padding(top = 6.dp), color = Color(0xFFD4E5DE))
+                Text(report.nfc.title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(report.nfc.hint, Modifier.padding(top = 6.dp), color = Color(0xFFD4E5DE))
                 if (report.nfc == NfcStatus.ON) {
                     Scanner(scan, begin, cancel, ::showAccess)
                 }
-                if (report.nfc == NfcStatus.OFF) {
+                if (report.nfc == NfcStatus.OFF || report.nfc == NfcStatus.INACCESSIBLE) {
                     Button(openSettings, Modifier.padding(top = 20.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Ink)) {
                         Text("Buka pengaturan NFC")
                     }
                 }
+                if (report.nfc == NfcStatus.INACCESSIBLE) {
+                    TextButton(refresh) { Text("Cek ulang NFC", color = Mint) }
+                }
+                if (report.nfc == NfcStatus.UNAVAILABLE || report.nfc == NfcStatus.INACCESSIBLE) {
+                    TextButton(::showAccess) { Text("Lihat akses HP", color = Mint) }
+                }
             }
         }
         if (!scanning) {
             Text("Dompet akses", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text("$status · Pemindaian hanya mengecek jenis kartu. Gunakan kartu fisik jika pengelola belum menyediakan akses HP.")
-            if (report.nfc == NfcStatus.OFF) {
+            Text("${report.nfc.title} · ${report.summary}")
+            if (report.nfc == NfcStatus.OFF || report.nfc == NfcStatus.INACCESSIBLE) {
                 OutlinedButton(openSettings) { Text("Buka pengaturan NFC") }
             }
+            DeviceOptions(report)
             Service.values().forEach { service ->
-                WalletCard(service, model) {
+                WalletCard(service, model, report) {
                     scanning = true
                     if (report.nfc == NfcStatus.ON) begin(service)
                 }
             }
-            OperatorQuestion()
+            OperatorQuestion(report)
         } else if (scan !is Scan.Waiting) Comparison(model)
         if (scan !is Scan.Waiting) ClearSession { cancel(); model.clear() }
         if (report.nfc == NfcStatus.ON && scan !is Scan.Waiting) {
@@ -187,9 +188,11 @@ private fun Inspector(report: Capabilities, model: ReportModel, openSettings: ()
                 Detail("Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")")
                 Divider()
                 Detail("Emulasi kartu (HCE)", if (report.supportsHce) "Didukung" else "Tidak didukung")
+                Divider()
+                Detail("Bluetooth LE", if (report.supportsBle) "Didukung" else "Tidak terdeteksi")
             }
         }
-        Text("HCE memungkinkan HP berfungsi sebagai kartu digital. Akses lift dan parkir tetap perlu diaktifkan oleh pengelola.",
+        Text("HCE Android mendukung ISO-DEP, tetapi tidak bisa meniru MIFARE Classic. Tetap bawa kartu fisik sampai akses HP berhasil diuji.",
             color = Color(0xFF45605E), style = MaterialTheme.typography.bodyMedium)
     }
 }

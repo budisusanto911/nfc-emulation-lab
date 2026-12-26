@@ -13,7 +13,7 @@ data class AccessPlan(
     val completed: Int = 0,
     val companionPackage: String? = null
 ) {
-    val digital get() = route == AccessRoute.APP || route == AccessRoute.WALLET
+    val digital get() = route != AccessRoute.UNKNOWN && route != AccessRoute.UNSUPPORTED
     val confirmed get() = completed > 0
     val status get() = when {
         route == AccessRoute.UNKNOWN -> "Menunggu pengelola"

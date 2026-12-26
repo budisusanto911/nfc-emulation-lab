@@ -2,14 +2,13 @@ package id.accesslib
 
 import android.app.Activity
 import android.nfc.NfcAdapter
-import android.nfc.NfcManager
 import android.os.Handler
 import android.os.Looper
 
 class AndroidReader(private val activity: Activity) : ReaderPort {
     private val timer = Handler(Looper.getMainLooper())
     private var active: NfcAdapter? = null
-    private val adapter get() = activity.getSystemService(NfcManager::class.java)?.defaultAdapter
+    private val adapter get() = NfcAdapter.getDefaultAdapter(activity)
     val enabled get() = adapter?.isEnabled
 
     override fun enable(onDetected: (List<String>) -> Unit) {

@@ -72,6 +72,17 @@ class ReaderSessionTest {
         assertEquals(2, reader.disabled)
     }
 
+    @Test fun losingAccessStopsReaderAndAllowsRetry() {
+        start()
+        session.nfcChanged(NfcStatus.INACCESSIBLE)
+        assertSame(Scan.Idle, events.last())
+        assertNull(reader.timeout)
+        session.begin(Service.LIFT, NfcStatus.INACCESSIBLE)
+        assertEquals(1, reader.enabled)
+        session.begin(Service.LIFT, NfcStatus.ON)
+        assertEquals(2, reader.enabled)
+    }
+
     @Test fun turningNfcOffCancelsEvenIfDriverCannotStop() {
         start()
         reader.failStop = true

@@ -12,12 +12,14 @@ import androidx.compose.ui.unit.dp
 
 
 @Composable
-fun OperatorQuestion() {
+fun OperatorQuestion(device: Capabilities) {
     val clipboard = LocalClipboardManager.current
     var show by remember { mutableStateOf(false) }
-    val message = "Halo, apakah akses lift dan parkir bisa dipakai dari HP Android? " +
-        "Untuk masing-masing layanan, mohon info nama aplikasi atau dompet digital resmi, " +
-        "cara aktivasi, cara uji akses, dan prosedur pencabutan akses jika HP hilang. Terima kasih."
+    val message = "Halo, apakah lift dan parkir masing-masing mendukung akses HP Android melalui " +
+        (if (device.nfc == NfcStatus.UNAVAILABLE) "" else "dompet NFC, ") +
+        "${device.alternatives} di aplikasi resmi? Mohon info merek dan model pembaca, nama aplikasi, " +
+        "cara aktivasi, uji akses dan pencabutan jika HP hilang. Jika hanya kartu fisik, " +
+        "apakah tersedia tag kecil resmi untuk casing HP? Terima kasih."
     Button(onClick = { show = true }, modifier = Modifier.fillMaxWidth()) {
         Text("Lihat pesan untuk pengelola")
     }

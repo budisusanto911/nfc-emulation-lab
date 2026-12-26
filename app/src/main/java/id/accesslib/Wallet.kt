@@ -32,7 +32,8 @@ class WalletPreferences(private val prefs: SharedPreferences) {
 }
 
 @Composable
-fun WalletCard(service: Service, model: ReportModel, scan: () -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+fun WalletCard(service: Service, model: ReportModel, device: Capabilities, scan: () -> Unit) {
     val plan = model.session.plan(service)
     val finding = model.session[service]
     val context = LocalContext.current
@@ -46,6 +47,12 @@ fun WalletCard(service: Service, model: ReportModel, scan: () -> Unit) {
                 style = MaterialTheme.typography.labelMedium)
             Text(service.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Text(plan.status, fontWeight = FontWeight.SemiBold)
+            if (plan.digital) {
+                Text(plan.route.label, color = Color.White)
+                if (plan.route == AccessRoute.BLE && !device.supportsBle) {
+                    Text("Bluetooth LE tidak terdeteksi di HP ini.")
+                }
+            }
             if (finding.technologies.isNotEmpty()) {
                 Text(finding.technologies.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 Text(finding.advice, style = MaterialTheme.typography.bodySmall)
@@ -58,10 +65,12 @@ fun WalletCard(service: Service, model: ReportModel, scan: () -> Unit) {
                     Text("Buka aplikasi · ${service.label}")
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AccessControls(service, plan) { model.setPlan(service, it) }
-                TextButton(scan, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                    Text("Cek kartu")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccessControls(service, plan, device) { model.setPlan(service, it) }
+                if (device.nfc == NfcStatus.ON || device.nfc == NfcStatus.OFF) {
+                    TextButton(scan, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+                        Text("Cek kartu")
+                    }
                 }
             }
         }

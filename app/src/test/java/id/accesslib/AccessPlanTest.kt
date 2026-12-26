@@ -53,4 +53,16 @@ class AccessPlanTest {
         assertEquals(AccessPlan(), restorePlan(null, "example.wallet"))
         assertEquals(AccessPlan(AccessRoute.UNSUPPORTED, 1), restorePlan("UNSUPPORTED", "example.wallet"))
     }
+
+    @Test fun qrAndBleCanLaunchOnlyAfterConfirmationAndRestoreOnlyThatStep() {
+        for (route in listOf(AccessRoute.QR, AccessRoute.BLE)) {
+            val plan = AccessPlan(route)
+            assertEquals(plan, plan.link("example.app"))
+            val saved = plan.toggle(Milestone.CONFIRMED).link("example.app")
+            assertEquals("example.app", saved.companionPackage)
+            assertEquals(saved, restorePlan(route.name, saved.companionPackage))
+            assertEquals(1, saved.completed)
+            assertEquals(AccessPlan(), saved.choose(AccessRoute.UNKNOWN))
+        }
+    }
 }

@@ -31,6 +31,15 @@ class SessionReportTest {
     @Test fun liftOnly() = verifyPair(lift, park)
     @Test fun parkingOnly() = verifyPair(park, lift)
 
+    @Test fun technologiesCannotProveCompatibilityOrAccess() {
+        val report = SessionReport()
+            .record(Scan.Detected(lift, listOf("NfcA")))
+            .record(Scan.Detected(park, listOf("NfcA", "IsoDep")))
+        assertTrue(report[lift].advice.contains("belum pasti"))
+        assertTrue(report[park].advice.contains("kredensial resmi"))
+        for (service in Service.values()) assertEquals(AccessPlan(), report.plan(service))
+    }
+
     @Test fun retryReplacesOnlyCompletedResult() {
         val first = SessionReport().record(Scan.Detected(park, listOf("NfcA")))
         assertSame(first, first.record(Scan.Waiting(Attempt(park))).record(Scan.Idle))

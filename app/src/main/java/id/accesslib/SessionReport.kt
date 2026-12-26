@@ -3,7 +3,9 @@ package id.accesslib
 enum class AccessRoute(val label: String, val instruction: String) {
     UNKNOWN("Belum dikonfirmasi", "Tanyakan pilihan akses HP kepada pengelola."),
     APP("Aplikasi resmi", "Minta tautan resmi dan aktivasi akun dari pengelola."),
-    WALLET("Dompet digital", "Minta undangan penambahan kartu dari penerbit resmi."),
+    WALLET("Dompet digital", "Pastikan dompet mendukung layanan ini dan minta aktivasi resmi."),
+    QR("QR resmi", "Minta aktivasi QR. Tampilkan kode dari aplikasi resmi di pemindai pengelola."),
+    BLE("Bluetooth LE", "Minta aktivasi akses Bluetooth LE dan ikuti petunjuk aplikasi resmi di dekat pembaca."),
     UNSUPPORTED("Tidak tersedia", "Gunakan kartu fisik untuk layanan ini.")
 }
 
@@ -42,6 +44,12 @@ data class SessionReport(
 }
 
 val Scan.Detected.advice: String
-    get() = if ("MifareClassic" in technologies)
-        "HCE Android tidak bisa meniru MIFARE Classic. Gunakan kartu fisik kecuali pengelola menyediakan akses HP terpisah."
-    else "Pemindaian tidak menyalin akses. Tanyakan dukungan HP kepada pengelola."
+    get() = when {
+        "MifareClassic" in technologies ->
+            "HCE Android tidak bisa meniru MIFARE Classic. Gunakan kartu fisik kecuali pengelola menyediakan akses HP terpisah."
+        "IsoDep" in technologies ->
+            "ISO-DEP terdeteksi. Akses HP tetap memerlukan kredensial resmi yang cocok dengan pembaca."
+        technologies == listOf("NfcA") ->
+            "HP hanya melaporkan NFC-A. Jenis kartu belum pasti karena dukungan teknologi tambahan berbeda tiap HP."
+        else -> "Pemindaian tidak menyalin akses. Tanyakan dukungan HP kepada pengelola."
+    }

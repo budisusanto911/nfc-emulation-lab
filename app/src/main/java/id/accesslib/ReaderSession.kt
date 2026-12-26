@@ -35,8 +35,9 @@ class ReaderSession(private val port: ReaderPort, private val publish: (Scan) ->
         port.scheduleTimeout(SCAN_SECONDS * 1000L) {
             transition(current.finish(attempt, Scan.Timeout(service)))
         }
-        val started = tryReader {
+        val started = tryNfc(false) {
             port.enable { names -> transition(current.detect(attempt, names)) }
+            true
         }
         if (!started) transition(current.finish(attempt, Scan.Failed(service)))
     }
@@ -48,21 +49,19 @@ class ReaderSession(private val port: ReaderPort, private val publish: (Scan) ->
         current = next
         if (stop) {
             port.cancelTimeout()
-            tryReader { port.disable() }
+            tryNfc(Unit) { port.disable() }
         }
         publish(next)
     }
+}
 
-    private fun tryReader(action: () -> Unit): Boolean {
-        try {
-            action()
-            return true
-        } catch (_: IllegalStateException) {
-            return false
-        } catch (_: SecurityException) {
-            return false
-        } catch (_: UnsupportedOperationException) {
-            return false
-        }
-    }
+// Some Android builds advertise NFC but deny access to the service.
+internal inline fun <T> tryNfc(fallback: T, action: () -> T): T = try {
+    action()
+} catch (_: IllegalStateException) {
+    fallback
+} catch (_: SecurityException) {
+    fallback
+} catch (_: UnsupportedOperationException) {
+    fallback
 }
